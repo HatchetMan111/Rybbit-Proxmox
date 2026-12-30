@@ -25,7 +25,7 @@
 set -Eeuo pipefail
 
 # ── Konstanten ──────────────────────────────────────────────────────────────
-INSTALLER_VERSION="1.0.0"
+INSTALLER_VERSION="1.0.1"
 APP_NAME="Rybbit"
 APP_SLUG="rybbit"
 UPSTREAM_URL="https://github.com/rybbit-io/rybbit"
@@ -873,7 +873,10 @@ app_url() { printf 'http://%s:%s' "$CT_IP" "$APP_PORT"; }
 
 wait_health() {
   local url="$1" i code="000"
-  for (( i = 1; i <= 120; i++ )); do
+  # 300 × 2 s = bis zu 10 Minuten: der Backend-Cluster braucht nach einem
+  # Neustart auf 2-vCPU-/Langsam-Disk-Hosts (Migrationen + Worker-Import)
+  # teils 3–5 Minuten, bis Port 3001 lauscht.
+  for (( i = 1; i <= 300; i++ )); do
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${url}${HEALTH_PATH}" 2>/dev/null || true)
     [[ "$code" == "200" ]] && return 0
     sleep 2
@@ -904,7 +907,7 @@ verify_stack() {
     health=1
     msg_ok "Health-Check: ${base}${HEALTH_PATH} → HTTP 200"
   else
-    msg_err "Health-Check antwortet nach 240 s nicht (letzter HTTP-Code: ${code:-000})."
+    msg_err "Health-Check antwortet nach 600 s nicht (letzter HTTP-Code: ${code:-000})."
     ok=0
   fi
 

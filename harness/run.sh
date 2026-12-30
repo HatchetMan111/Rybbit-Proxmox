@@ -1287,7 +1287,7 @@ t "Health-Check kaputt → Fehler"
 reset_state
 touch "$HS/health_fail"
 ec=$(run_installer --non-interactive --id 150); assert_exit 1 "$ec"
-assert_out "Health-Check antwortet nach 240 s nicht"
+assert_out "Health-Check antwortet nach 600 s nicht"
 assert_out "Diagnose aus Container 150"
 
 t "UI kaputt → Fehler"
