@@ -481,7 +481,11 @@ if [[ "$url" =~ ^http://10\.[0-9]+\.[0-9]+\.[0-9]+:8779/ ]]; then
     /api/auth/get-session)
       if [[ -z "$cookie" || ! -s "$cookie" ]]; then respond 401 '{"message":"no cookie"}' ""; fi
       email=$(cat "$HS/admin_email" 2>/dev/null || true)
-      respond 200 "{\"session\":{\"id\":\"mock\"},\"user\":{\"email\":\"${email}\"}}" "" ;;
+      if [[ -f "$HS/session_user" ]]; then
+        respond 200 "{\"session\":{\"id\":\"mock\"},\"user\":{\"email\":\"${email}\",\"role\":\"user\"}}" ""
+      else
+        respond 200 "{\"session\":{\"id\":\"mock\"},\"user\":{\"email\":\"${email}\",\"role\":\"admin\"}}" ""
+      fi ;;
     /)
       if [[ -f "$HS/ui_fail" ]]; then respond 500 "err" ""; fi
       respond 200 "<html><body>Rybbit mock</body></html>" "" ;;
@@ -676,6 +680,7 @@ case "$sub" in
         /bin/grep -q 'ghcr.io/rybbit-io/rybbit-backend:' "$cwd/docker-compose.yml" || exit 15
         /bin/grep -q 'ghcr.io/rybbit-io/rybbit-client:' "$cwd/docker-compose.yml" || exit 15
         /bin/grep -q 'NODE_ENV: development' "$cwd/docker-compose.override.yml" || exit 15
+        /bin/grep -q 'start_period: 180s' "$cwd/docker-compose.override.yml" || exit 15
         /bin/grep -q ':8779' "$cwd/Caddyfile" || exit 15
         exit 0 ;;
       pull)
@@ -903,6 +908,7 @@ assert_file "$OVERRIDE_MOCK"
 assert_fcontains "$OVERRIDE_MOCK" 'ports: !override'
 assert_fcontains "$OVERRIDE_MOCK" '8779:8779'
 assert_fcontains "$OVERRIDE_MOCK" 'NODE_ENV: development'
+assert_fcontains "$OVERRIDE_MOCK" 'start_period: 180s'
 assert_file "$CADDY_MOCK"
 assert_fcontains "$CADDY_MOCK" 'auto_https off'
 assert_fcontains "$CADDY_MOCK" ':8779 {'
@@ -1311,6 +1317,12 @@ reset_state
 touch "$HS/login_fail"
 ec=$(run_installer --non-interactive --id 150); assert_exit 1 "$ec"
 assert_out "Login mit dem Admin-Konto fehlgeschlagen"
+
+t "Erstes Konto ohne Admin-Rolle → Fehler"
+reset_state
+touch "$HS/session_user"
+ec=$(run_installer --non-interactive --id 150); assert_exit 1 "$ec"
+assert_out "nicht die Rolle admin"
 
 t "Login-Cookie mit Secure-Flag → Fehler (LAN-HTTP)"
 reset_state

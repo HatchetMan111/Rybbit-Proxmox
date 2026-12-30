@@ -692,6 +692,13 @@ services:
       # nutzt development (SameSite=Lax, kein Secure-Flag, Log-Level debug).
       # Für öffentliches HTTPS später NODE_ENV=production + Reverse Proxy nutzen.
       NODE_ENV: development
+  clickhouse:
+    healthcheck:
+      # Erststart dauert im LXC ~60 s (Entrypoint startet den Server zweimal für
+      # User/DB-Anlage). Upstream: start_period 10s/retries 5 → faelschlich
+      # "unhealthy", bevor Compose backend startet.
+      start_period: 180s
+      retries: 20
 YAML
   write_ct_file "$APP_DIR/Caddyfile" <<'CADDY'
 # Rybbit-Proxmox – LAN-Caddyfile (HTTP, Port 8779, kein automatisches TLS)
@@ -936,7 +943,7 @@ verify_admin_login() {
   payload=$(printf '{"email":"%s","password":"%s"}' "$ADMIN_EMAIL" "$ADMIN_PASSWORD")
   rm -f "$body" "$hdr" "$jar"
   for (( i = 1; i <= 30; i++ )); do
-    code=$(printf '%s' "$payload" | curl -sS -o "$body" -D "$hdr" -c "$jar" -w '%{http_code}' --max-time 20 -X POST \
+    code=$(printf '%s' "$payload" | curl -sS -o "$body" -D "$hdr" -c "$jar" -w '%{http_code}' --max-time 30 -X POST \
       -H 'Content-Type: application/json' -H "Origin: ${origin}" -H "Referer: ${origin}/login" \
       --data-binary @- "${origin}/api/auth/sign-in/email" 2>/dev/null || true)
     [[ "$code" == "200" ]] && break
@@ -960,10 +967,16 @@ verify_admin_login() {
   msg_ok "Login-Check (${ADMIN_EMAIL}) → HTTP 200, Cookie ohne Secure-Flag"
 
   code=$(curl -sS -o "$body" -b "$jar" -w '%{http_code}' --max-time 20 "${origin}/api/auth/get-session" 2>/dev/null || true)
-  local sess
+  local sess sess_compact
   sess=$(cat "$body" 2>/dev/null || true)
+  sess_compact=${sess// /}
   if [[ "$code" == "200" && "$sess" == *"$ADMIN_EMAIL"* ]]; then
-    msg_ok "Session-Cookie funktioniert (get-session HTTP 200)"
+    if [[ "$sess_compact" == *'"role":"admin"'* ]]; then
+      msg_ok "Session-Cookie funktioniert (get-session HTTP 200, Rolle admin)"
+    else
+      msg_err "Erstes Konto hat nicht die Rolle admin (get-session ohne \"role\":\"admin\")."
+      exit 1
+    fi
   else
     msg_err "Session-Cookie-Test fehlgeschlagen (HTTP ${code:-000})."
     show_diagnostics || true
@@ -981,7 +994,7 @@ bootstrap_admin() {
   local body="$TMP_DIR/signup.body"
   rm -f "$body"
   for (( i = 1; i <= 30; i++ )); do
-    code=$(printf '%s' "$payload" | curl -sS -o "$body" -w '%{http_code}' --max-time 20 -X POST \
+    code=$(printf '%s' "$payload" | curl -sS -o "$body" -w '%{http_code}' --max-time 30 -X POST \
       -H 'Content-Type: application/json' -H "Origin: ${origin}" -H "Referer: ${origin}/signup" \
       --data-binary @- "${origin}/api/auth/sign-up/email" 2>/dev/null || true)
     [[ "$code" == "200" || "$code" == "201" ]] && break
