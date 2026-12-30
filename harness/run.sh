@@ -672,6 +672,7 @@ case "$sub" in
         [[ -f "$cwd/docker-compose.override.yml" ]] || { echo "docker-compose.override.yml fehlt" >&2; exit 15; }
         [[ -f "$cwd/Caddyfile" ]] || { echo "Caddyfile fehlt" >&2; exit 15; }
         [[ -f "$cwd/.env" ]] || { echo ".env fehlt" >&2; exit 15; }
+        /bin/grep -qE '^IMAGE_TAG=v' "$cwd/.env" || { echo "IMAGE_TAG fehlt in .env" >&2; exit 15; }
         /bin/grep -q 'ghcr.io/rybbit-io/rybbit-backend:' "$cwd/docker-compose.yml" || exit 15
         /bin/grep -q 'ghcr.io/rybbit-io/rybbit-client:' "$cwd/docker-compose.yml" || exit 15
         /bin/grep -q 'NODE_ENV: development' "$cwd/docker-compose.override.yml" || exit 15
@@ -881,6 +882,7 @@ assert_fcontains "$HS/ct_150.create" "ip=dhcp"
 if [[ "$(cat "$HS/ct_150.onboot" 2>/dev/null)" == "1" ]]; then pass "onboot=1 nach pct set"; else fail "onboot nicht 1"; fi
 assert_file "$ENV_MOCK"
 assert_fcontains "$ENV_MOCK" "RYBBIT_IMAGE_TAG=v2.10.0"
+assert_fcontains "$ENV_MOCK" "IMAGE_TAG=v2.10.0"
 assert_fcontains "$ENV_MOCK" "BASE_URL=http://10.120.5.42:8779"
 assert_fcontains "$ENV_MOCK" "DOMAIN_NAME=10.120.5.42:8779"
 assert_fcontains "$ENV_MOCK" "DISABLE_TELEMETRY=true"
@@ -942,6 +944,7 @@ assert_fcontains "$HS/ct_151.create" "gw=10.120.5.1"
 assert_fcontains "$ENV_MOCK" "BASE_URL=http://10.120.5.43:8779"
 assert_fcontains "$ENV_MOCK" "RYBBIT_ADMIN_EMAIL=ops@example.de"
 assert_fcontains "$ENV_MOCK" "RYBBIT_IMAGE_TAG=v2.10.0"
+assert_fcontains "$ENV_MOCK" "IMAGE_TAG=v2.10.0"
 assert_fcontains "$HS/admin_email" "ops@example.de"
 assert_fcontains "$HS/admin_password" "SicheresPasswort123"
 assert_no_out "Anmeldung : E-Mail admin@rybbit.local"
@@ -1069,6 +1072,7 @@ assert_out "Version: v2.10.0 → v2.11.0"
 assert_out "Update abgeschlossen"
 assert_out "unverändert erhalten"
 assert_fcontains "$ENV_MOCK" "RYBBIT_IMAGE_TAG=v2.11.0"
+assert_fcontains "$ENV_MOCK" "IMAGE_TAG=v2.11.0"
 assert_fcontains "$ENV_MOCK" "CUSTOM_SETTING=keepme"
 assert_fcontains "$ENV_MOCK" "DISABLE_SIGNUP=true"
 assert_fcontains "$ENV_MOCK" "RYBBIT_ADMIN_EMAIL=admin@rybbit.local"
@@ -1085,6 +1089,7 @@ assert_file "$HS/stack_running"
 t "Update mit gepinnter Version"
 ec=$(run_installer --non-interactive --update --id 150 --version 2.10.0); assert_exit 0 "$ec"
 assert_fcontains "$ENV_MOCK" "RYBBIT_IMAGE_TAG=v2.10.0"
+assert_fcontains "$ENV_MOCK" "IMAGE_TAG=v2.10.0"
 
 t "Update: Release-API nicht erreichbar → Fallback"
 reset_state

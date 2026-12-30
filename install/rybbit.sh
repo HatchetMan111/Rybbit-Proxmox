@@ -156,7 +156,7 @@ ${APP_NAME}-Installer für Proxmox VE (LXC + Docker Compose, LAN-Modus)
 
 Aufruf:
   bash -c "\$(wget --no-cache --no-cookies -qLO - ${RAW_URL})"
-  ... gefordert von Optionen (mit -- davor), z. B.:
+  ... gefolgt von Optionen (mit -- davor), z. B.:
   ... " -- --non-interactive --id 150 --admin-email admin@example.de
 
 Aktionen:
@@ -601,6 +601,7 @@ build_fresh_env() {
 # --update erhält diese Datei; eigene Änderungen bleiben stehen.
 RYBBIT_INSTALLER_VERSION=${INSTALLER_VERSION}
 RYBBIT_IMAGE_TAG=${TARGET_TAG}
+IMAGE_TAG=${TARGET_TAG}
 
 # LAN-Betrieb: URL muss exakt der Adresse im Browser entsprechen (IP-Wechsel → --update)
 DOMAIN_NAME=${CT_IP}:${APP_PORT}
@@ -731,6 +732,7 @@ install_docker_inner() {
   ct_run "$APP_DIR" <<'SCRIPT'
 set -Eeuo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 export DEBIAN_FRONTEND=noninteractive
 APP_DIR="$1"
 
@@ -799,15 +801,16 @@ compose_pull_inner() {
   ct_run "$APP_DIR" <<'SCRIPT'
 set -Eeuo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 APP_DIR="$1"
 cd "$APP_DIR"
-echo ">>> Compose-Datei prüfen (docker compose config -q)"
+echo ">>> Compose-Datei pruefen (docker compose config -q)"
 docker compose --profile with-webserver config -q || { echo "docker compose config meldet Fehler (docker-compose.yml/.env/Override prüfen)." >&2; exit 1; }
 avail_kb=$(df -Pk / | awk 'NR==2 {print $4}')
 if [ "${avail_kb:-0}" -lt 5242880 ]; then
   echo ">>> Hinweis: weniger als 5 GB frei auf / (${avail_kb} KiB) – Images/DB brauchen Platz." >&2
 fi
-echo ">>> Images ziehen (docker compose pull – ca. 1,1 GB Download, kann einige Minuten dauern)"
+echo ">>> Images ziehen (docker compose pull - ca. 1,1 GB Download, kann einige Minuten dauern)"
 pulled=0
 for n in 1 2 3; do
   if docker compose --profile with-webserver pull; then pulled=1; break; fi
@@ -824,6 +827,7 @@ setup_systemd_inner() {
   ct_run "$APP_DIR" <<'SCRIPT'
 set -Eeuo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 APP_DIR="$1"
 mkdir -p /etc/systemd/system
 cat > /etc/systemd/system/rybbit.service <<UNIT
@@ -1002,6 +1006,7 @@ bootstrap_admin() {
   ct_run "$APP_DIR" <<'SCRIPT'
 set -Eeuo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 cd "$1"
 docker compose --profile with-webserver up -d --force-recreate backend
 SCRIPT
@@ -1136,6 +1141,8 @@ update_script() {
 
   env_set RYBBIT_INSTALLER_VERSION "$INSTALLER_VERSION"
   env_set RYBBIT_IMAGE_TAG "$new_tag"
+  env_set IMAGE_TAG "$new_tag"
+  if [[ -z "$(env_get LITE_DASHBOARD)" ]]; then env_set LITE_DASHBOARD false; fi
   ensure_env_secret BETTER_AUTH_SECRET 64
   ensure_env_secret CLICKHOUSE_PASSWORD 32
   ensure_env_secret POSTGRES_PASSWORD 32
