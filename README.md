@@ -4,8 +4,14 @@ Ein-Klick-Installer (LXC, Community-Scripts-Stil) für **[Rybbit](https://github
 
 Der Installer legt einen unprivilegierten Debian-13-LXC an, installiert Docker CE und startet den offiziellen **Docker-Compose-Stack** (Caddy, ClickHouse, PostgreSQL, Redis, Node-Backend, Next.js-Client) im **LAN-Modus auf Port 8779** (`http://<CT-IP>:8779`). Die Version wird auf das letzte stabile Rybbit-Release gepinnt (Fallback `v2.10.0`).
 
-<!-- Vorschaubild folgt nach Live-Test -->
-<!-- ![Vorschaubild der Web-UI von Rybbit](docs/preview.png) -->
+![Vorschaubild der Web-UI von Rybbit](docs/preview.png)
+
+<details>
+<summary>Mobile Ansicht (390 px)</summary>
+
+<img src="docs/preview-mobile.png" width="390" alt="Mobile Vorschau der Rybbit-Web-UI">
+
+</details>
 
 > **Wichtig – LAN ist Test/Intranet:** Diese Version ist bewusst als LAN-HTTP-Installer auf Port **8779** gebaut. Für das Tracking einer **öffentlichen HTTPS-Webseite** muss Rybbit zusätzlich über **HTTPS** erreichbar sein (Domain + Reverse Proxy), weil Browser ein `http://…/api/script.js` auf einer HTTPS-Seite als Mixed Content blockieren. Details im Abschnitt [HTTPS & Tracking](#https--tracking).
 
@@ -116,6 +122,10 @@ Rybbit bindet Websites per Tracking-Snippet ein. Das Snippet aus der Web-UI (Org
 - **Docker-in-LXC:** braucht `nesting=1,keyctl=1` (setzt der Installer); unprivileged Standard. 4 GB RAM ist die empfohlene Größe (Upstream: min. 2 GB), 20 GB Disk wegen Images/ClickHouse.
 - **Kein Mailversand:** Im Selfhost ist Resend nicht konfiguriert (`IS_CLOUD=false`); Einladungs-E-Mails werden nicht versendet. Der Admin legt Nutzer direkt in der Organisation an bzw. Nutzer brauchen ein bestehendes Konto. Kein Blocker für den Betrieb.
 - **Session-Replays:** standardmäßig nur aktiv, wenn in der Site-Konfiguration eingeschaltet; Aufzeichnungen können sensible Daten enthalten → Maskierung/Consent prüfen.
+- **ClickHouse-Erststart:** Im LXC braucht ClickHouse beim ersten Start ~60 s (Entrypoint startet den Server für User/DB-Anlage zweimal). Das LAN-Override hebt deshalb den Upstream-Healthcheck auf `start_period: 180s`/`retries: 20` an – ohne das startet Compose backend fälschlich mit „container clickhouse is unhealthy“ ab.
+- **Backend-Start nach Neustart/Update:** Der Node/Fastify-Cluster (`CLUSTER_WORKERS=2`) braucht auf einem 2-vCPU-/Langsamdisk-Host nach einem Container-Neustart teils 3–5 Minuten, bis Port 3001 lauscht (Postgres-Migrationen, ClickHouse-Initialisierung, Worker-Import). Währenddessen liefert die UI kurz 502. Der Installer wartet im Health-Check bis zu **600 s**; nicht vorschnell abbrechen und den Status mit `--status` prüfen.
+- **Strikte LAN-CSP:** Das Caddyfile setzt `default-src 'self'`, `script-src 'self' 'unsafe-inline' 'unsafe-eval'`, `connect-src 'self'` usw. Damit blockiert der Browser die Upstream-Cloud-Aufrufe (`app.rybbit.io`, `demo.rybbit.com`) und das Stripe-Billing-Skript (`js.stripe.com`). In den DevTools erscheinen dazu erwartete CSP-/Stripe-Meldungen, ein Favicon-404 für die Demo-Domain `demo.example` und bei leerer Zeitreihe ein SVG-`null`-Pfadfehler des Upstream-Charts – die UI bleibt nutzbar (der UI-Check klassifiziert diese Meldungen als Upstream-Hinweise).
+- **Kein PWA/Manifest:** Upstream v2.10.0 liefert kein `<link rel="manifest">` und keinen Service Worker; HTTP 200 auf `/manifest.webmanifest`, `/manifest.json` oder `/sw.js` sind nur SPA-Fallbacks. Außerdem hat die Upstream-Login-Seite auf Mobil 14-px-Inputs (iOS-Auto-Zoom) und einige Touch-Ziele unter 40 px – kosmetische Upstream-Themen, keine Installer-Fehler.
 - **Datenverlust bei Uninstall:** `--uninstall` löscht den kompletten CT inkl. Docker-Volumes. Vorher Snapshot/Backup ziehen.
 
 ## Sicherheitshinweis
@@ -124,12 +134,34 @@ Vor der Installation Backup/Snapshot der bestehenden CTs/VMs bzw. der PVE-Konfig
 
 ## Live-Nachweis
 
-_(wird nach dem Live-Test auf ProxSmartHome ergänzt)_
+**Stand:** 2026-12-30 · Proxmox VE 9.1.1 (Host `ProxSmartHome`, Kernel 6.17.2-2-pve) · Installer **1.0.1** (getestet mit Commit `caaff34`; danach nur Doku und die Secret-Änderungsmeldung nachgeschärft).
+
+| Prüfung | Ergebnis |
+|---|---|
+| Frische Installation über veröffentlichten One-Liner (`--non-interactive --disk 10 --storage local-lvm`) | **Exit 0**; CT **125** (`rybbit`) auf `http://10.120.1.244:8779`; Debian 13, `unprivileged: 1`, `nesting=1,keyctl=1`, 2 vCPU / 4096 MB / 2048 MB Swap / 10 GB (`local-lvm`), `onboot: 1`, DHCP |
+| Version/Images | Rybbit **v2.10.0**; `ghcr.io/rybbit-io/rybbit-backend:v2.10.0`, `rybbit-client:v2.10.0`, Caddy 2.11.9, ClickHouse 26.3.62.3, PostgreSQL 17.4, Redis 8.6.4-alpine |
+| Health/UI/Script | `GET /api/health` → 200, `/` → 200, `/api/script.js` → 200 |
+| Admin-Bootstrap | `admin@rybbit.local` per Better-Auth-API angelegt; `DISABLE_SIGNUP=true`; `/api/config` meldet `disableSignup: true`; Login-Cookie ohne `Secure`-Flag; Session-Rolle `admin` via `/api/auth/get-session` verifiziert |
+| Tracking-Test | Snippet `http://10.120.1.244:8779/api/script.js?siteId=1` in einer Playwright-Testseite geladen; Demo-Organisation + Site 1; Testdaten in ClickHouse (2 Nutzer, 13 Pageviews, 2 Sessions, 6,5 Seiten/Session, 50 % Bounce Rate) im Dashboard sichtbar |
+| Reboot | `pct reboot 125` getestet: Stack kommt per `onboot`/systemd automatisch hoch, UI und Health wieder 200 |
+| Update über One-Liner | **Exit 0** (`--update --id 125`, Dauer ca. 6 min): `v2.10.0 → v2.10.0`, Service aktiv, Health/UI/Script je 200, „Konfiguration/Secrets unverändert erhalten“; `.env`-Diff nur `RYBBIT_INSTALLER_VERSION 1.0.0 → 1.0.1`, alle vier Secrets identisch; Backups als `*.bak` + `.env.bak` in `/opt/rybbit`; strenge CSP im Live-Caddyfile aktiv |
+| Status | `--status --id 125` → **Exit 0**: CT running, Service active, IP 10.120.1.244, HTTP 200, Version v2.10.0, URL http://10.120.1.244:8779, `Signup aus: true | Telemetrie aus: true` |
+| UI-Check (Playwright/Chromium) | **49 grün, 0 Probleme, 52 Upstream-Hinweise**: Desktop 768/1024/1280/1440/1920, Home 1440/390, Mobile 320/360/375/390/414/430, Login 1440/390/320; kein horizontaler Overflow, keine Überläufer; PWA: Upstream liefert kein Manifest/Service-Worker |
+| Vorschaubilder | `docs/preview.png` (1440×900) und `docs/preview-mobile.png` (390×844 @ 2x, 780×1688) aus der Live-Instanz mit Demo-Daten |
+
+**Bewusst nicht live getestet:** `--uninstall --yes` (nur Mock-Harness), HTTPS-Reverse-Proxy/`NODE_ENV=production` (nur dokumentiert), Mailversand (Resend im Selfhost nicht konfiguriert), Langzeit-/Lastbetrieb mit vielen Replays.
+
+**Hinweise aus dem Test:**
+- **Storage war knapp:** Auf ProxSmartHome war `local-lvm` vor dem Test fast voll; die frische Installation mit `--storage local-lvm --disk 10` lief mit ausdrücklicher Reserve-Warnung (Standard sind 20 GB). Nach der Installation: CT-Rootfs 5,3 GB von 9,8 GB belegt, ~4 GB frei; für echte Daten/Replays zeitnah Storage erweitern oder von Anfang an ≥ 20 GB einplanen.
+- **ClickHouse-Erststart:** braucht im LXC ~60 s; das LAN-Override setzt deshalb `healthcheck.start_period: 180s`/`retries: 20`. Ohne das startet Compose backend fälschlich mit „container clickhouse is unhealthy“ ab.
+- **Backend-Start nach Neustart/Update:** Der Node/Fastify-Cluster (`CLUSTER_WORKERS=2`) braucht auf diesem 2-vCPU-/Langsamdisk-Host nach einem Neustart teils 3–5 Minuten bis Port 3001 lauscht. Der erste Update-Lauf mit 240-s-Health-Timeout brach deshalb mit Exit 1 ab, obwohl der Stack kurz danach healthy wurde; der Installer wartet seit 1.0.1 bis zu **600 s**, der Wiederholungslauf war Exit 0.
+- **Strikte CSP:** blockiert `app.rybbit.io`, `demo.rybbit.com` und `js.stripe.com` im Browser. In der Konsole erscheinen dadurch erwartete CSP-/Stripe-Meldungen (`Failed to load Stripe.js`), ein Favicon-404 für `demo.example` und bei leerer Zeitreihe ein SVG-`null`-Pfadfehler des Upstream-Charts – keine Funktionsstörung; der UI-Check zählt sie als Upstream-Hinweise.
+- **PWA/Mobile (Upstream):** kein Manifest/Service-Worker (HTTP 200 auf `/manifest.webmanifest` usw. sind nur SPA-Fallbacks), Login-Inputs 14 px (< 16 px, iOS-Auto-Zoom) und einige Touch-Ziele < 40 px. Keine Installer-Fehler.
 
 ## Rechtliches
 
 - **Lizenz:** MIT für Installer und Dokumentation – siehe [LICENSE](LICENSE). Upstream: [Rybbit](https://github.com/rybbit-io/rybbit), AGPL-3.0.
 - **Drittkomponenten:** siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (Rybbit, ClickHouse, PostgreSQL, Redis, Caddy, Debian-Template; alle unverändert von offiziellen Quellen).
-- **Datenschutz:** Läuft vollständig lokal im Container; keine Rybbit-Telemetrie (`DISABLE_TELEMETRY=true`), keine externen CDNs/Analytics im Selfhost (die Cloud-Tracker im Client sind an `app.rybbit.io`/`demo.rybbit.com` gebunden). Je nach Website-Konfiguration werden Besucher-Events, Seiten-URLs, Referrer, User-Agent, Geo-Infos und optional Session-Replays in ClickHouse/Postgres gespeichert. Verantwortlich für Rechtsgrundlage, Datenschutzerklärung und Löschkonzept ist der Betreiber. Löschung über `--uninstall` sowie Backups separat.
+- **Datenschutz:** Läuft vollständig lokal im Container; keine Rybbit-Telemetrie (`DISABLE_TELEMETRY=true`), keine externen CDNs/Analytics im Selfhost. Die strikte LAN-CSP blockiert zusätzlich die Cloud-/Billing-Aufrufe des Upstream-Clients (`app.rybbit.io`, `demo.rybbit.com`, `js.stripe.com`) im Browser. Je nach Website-Konfiguration werden Besucher-Events, Seiten-URLs, Referrer, User-Agent, Geo-Infos und optional Session-Replays in ClickHouse/Postgres gespeichert. Verantwortlich für Rechtsgrundlage, Datenschutzerklärung und Löschkonzept ist der Betreiber. Löschung über `--uninstall` sowie Backups separat.
 - **Betrieb:** Nur im eigenen Netz/VPN betreiben. Öffentliche oder gewerbliche Bereitstellung (Impressum, Datenschutzerklärung, AVV, TOM, AGPL-Pflichten) liegt in der Verantwortung des Betreibers. Für Tracking auf öffentlichen Websites gelten DSGVO/TTDSG/ePrivacy – bitte rechtlich prüfen (keine Rechtsberatung).
 - **Haftung:** Software wird ohne Gewähr bereitgestellt; Nutzung auf eigene Verantwortung. Keine Rechtsberatung.

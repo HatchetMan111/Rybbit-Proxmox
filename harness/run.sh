@@ -1095,6 +1095,16 @@ assert_file "$MK/opt/rybbit/docker-compose.yml.bak"
 assert_fcontains "$COMPOSE_MOCK" 'ghcr.io/rybbit-io/rybbit-backend:${IMAGE_TAG:-latest}'
 assert_file "$HS/stack_running"
 
+t "Update: fehlendes Secret wird ergänzt und gemeldet"
+reset_state
+ec=$(run_installer --non-interactive --id 150); assert_exit 0 "$ec"
+before_secret=$(/bin/sed -n 's/^BETTER_AUTH_SECRET=//p' "$ENV_MOCK")
+/bin/sed -i '/^BETTER_AUTH_SECRET=/d' "$ENV_MOCK"
+ec=$(run_installer --non-interactive --update --id 150); assert_exit 0 "$ec"
+assert_out "Secrets wurden ergänzt/neu generiert"
+after_secret=$(/bin/sed -n 's/^BETTER_AUTH_SECRET=//p' "$ENV_MOCK")
+if [[ -n "$after_secret" && "$after_secret" != "$before_secret" ]]; then pass "BETTER_AUTH_SECRET neu erzeugt"; else fail "BETTER_AUTH_SECRET nicht neu erzeugt"; fi
+
 t "Update mit gepinnter Version"
 ec=$(run_installer --non-interactive --update --id 150 --version 2.10.0); assert_exit 0 "$ec"
 assert_fcontains "$ENV_MOCK" "RYBBIT_IMAGE_TAG=v2.10.0"

@@ -1144,6 +1144,9 @@ update_script() {
   [[ -n "$env_raw" ]] || die "Keine Rybbit-Installation in CT ${CTID} (${APP_DIR}/.env fehlt)."
   ENV_CONTENT="$env_raw"
   local current_tag new_tag old_hash
+  # Vor den Anpassungen (Version/URL/Secrets) sichern, damit echte Secret-
+  # Änderungen (z. B. ergänzte Werte) am Ende auch gemeldet werden.
+  old_hash=$(secret_hash "$ENV_CONTENT")
   current_tag=$(env_get RYBBIT_IMAGE_TAG); [[ -n "$current_tag" ]] || current_tag="unbekannt"
   new_tag=$(resolve_target_tag)
   msg_info "Version: ${current_tag} → ${new_tag}"
@@ -1175,7 +1178,6 @@ update_script() {
   ADMIN_EMAIL=$(env_get RYBBIT_ADMIN_EMAIL)
   ADMIN_PASSWORD=""
   TARGET_TAG="$new_tag"
-  old_hash=$(secret_hash "$ENV_CONTENT")
 
   mkdir -p "$TMP_DIR"
   local compose_tmp="$TMP_DIR/docker-compose.yml"
