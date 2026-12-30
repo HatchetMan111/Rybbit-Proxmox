@@ -72,6 +72,7 @@ def browser_login(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-US")
     page = ctx.new_page()
     page.goto(BASE + "/login", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_timeout(2500)
     page.fill("#email", EMAIL)
     page.fill("#password", PASS)
     page.click("button[type=submit]")
@@ -155,15 +156,28 @@ def shot(page, name: str) -> None:
 
 
 def wait_dashboard(page) -> None:
-    page.wait_for_timeout(1500)
-    for _ in range(25):
+    """Wartet auf die hydratisierte UI inkl. geladener Metrik-Karten.
+
+    Die serverseitig gerenderte Seite enthält bereits die Sidebar-Texte
+    ("Sessions"), aber noch Platzhalter ("—") und keine Chart-/Tab-Interaktion.
+    Deshalb auf echte Client-Bausteine warten: NumberFlow (Metrikkarten) und
+    die Rolle=tab-Leiste (Referrers/Channels)."""
+    page.wait_for_timeout(800)
+    hydrated = False
+    for _ in range(45):
         try:
-            if page.get_by_text("Sessions", exact=True).count() > 0:
+            hydrated = bool(page.evaluate(
+                """() => document.querySelectorAll('number-flow-react').length >= 6 &&
+                         [...document.querySelectorAll('[role=tab]')].some(e => e.textContent.trim() === 'Channels')"""
+            ))
+            if hydrated:
                 break
         except Exception:
             pass
         page.wait_for_timeout(1000)
-    page.wait_for_timeout(2500)
+    if not hydrated:
+        issue("Dashboard-Hydration nach 45 s nicht abgeschlossen (Metrikkarten/Tabs fehlen)")
+    page.wait_for_timeout(1500)
 
 
 def check_layout(page, label: str, mobile: bool) -> None:
@@ -274,8 +288,24 @@ def main() -> int:
         browser.close()
 
     if console_errors:
-        uniq = sorted(set(console_errors))[:8]
-        issue(f"Browser-Konsole/Netzwerk: {len(console_errors)} Fehler – {uniq}")
+        real_errors = []
+        for e in sorted(set(console_errors)):
+            if any(pat in e for pat in ("app.rybbit.io", "demo.rybbit.com")):
+                upstream("CSP blockiert Upstream-Cloud-Aufruf (app.rybbit.io/demo.rybbit.com) – gewünscht im LAN-Modus")
+            elif "js.stripe.com" in e or "Failed to load Stripe.js" in e or "Please call Stripe()" in e:
+                upstream("Stripe.js wird durch die CSP blockiert (Billing im Selfhost nicht benötigt)")
+            elif "/api/favicon" in e and ("404" in e or "HTTP 404" in e):
+                upstream("Favicon-404 für Demo-Domain (Upstream-Anfrage /api/favicon?domain=demo.example)")
+            elif "Expected moveto path command" in e:
+                upstream("Upstream-Chart zeichnet bei leerer Zeitreihe einen SVG-Pfad 'null' (Konsolenfehler, UI bleibt nutzbar)")
+            elif e.startswith("Failed to load resource") and "404" in e:
+                upstream("Generischer 404-Hinweis der Konsole (zugehörige Anfrage siehe Netzwerk-/Favicon-Hinweis)")
+            else:
+                real_errors.append(e)
+        if real_errors:
+            issue(f"Browser-Konsole/Netzwerk: {len(real_errors)} Fehler – {real_errors[:8]}")
+        else:
+            ok(f"Browser-Konsole/Netzwerk: nur erwartete Upstream-/CSP-Meldungen ({len(set(console_errors))} eindeutige)")
     else:
         ok("Browser-Konsole/Netzwerk: keine Fehler/404")
 

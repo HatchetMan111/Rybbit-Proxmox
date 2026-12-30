@@ -914,6 +914,7 @@ assert_file "$CADDY_MOCK"
 assert_fcontains "$CADDY_MOCK" 'auto_https off'
 assert_fcontains "$CADDY_MOCK" ':8779 {'
 assert_fcontains "$CADDY_MOCK" "connect-src 'self'"
+assert_fcontains "$CADDY_MOCK" "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
 assert_fcontains "$CADDY_MOCK" 'reverse_proxy backend:3001'
 assert_fcontains "$CADDY_MOCK" 'reverse_proxy client:3002'
 assert_file "$UNIT_MOCK"

@@ -34,6 +34,7 @@ def login(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-US")
     page = ctx.new_page()
     page.goto(BASE + "/login", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_timeout(2500)
     page.fill("#email", EMAIL)
     page.fill("#password", PASS)
     page.click("button[type=submit]")
@@ -51,15 +52,27 @@ def capture(browser, state, width: int, height: int, mobile: bool, out: str) -> 
     ctx = browser.new_context(**kwargs)
     page = ctx.new_page()
     page.goto(BASE + SITE_PATH, wait_until="domcontentloaded", timeout=30000)
-    page.wait_for_timeout(1500)
-    for _ in range(30):
+    page.wait_for_timeout(800)
+    ready = False
+    for _ in range(45):
         try:
-            if page.get_by_text("Sessions", exact=True).count() > 0:
+            ready = bool(page.evaluate(
+                """() => document.querySelectorAll('number-flow-react').length >= 6 &&
+                         [...document.querySelectorAll('[role=tab]')].some(e => e.textContent.trim() === 'Channels') &&
+                         [...document.querySelectorAll('.animate-pulse')].every(e => {
+                           const r = e.getBoundingClientRect();
+                           return r.width === 0 || r.height === 0;
+                         })"""
+            ))
+            if ready:
                 break
         except Exception:
             pass
         page.wait_for_timeout(1000)
-    page.wait_for_timeout(5000)
+    if not ready:
+        raise SystemExit(f"Dashboard nicht rechtzeitig hydratisiert: {BASE}{SITE_PATH}")
+    # Datenlisten/Charts nachladen lassen (die API-Antworten kommen ~1–2 s nach Hydration)
+    page.wait_for_timeout(4000)
     page.evaluate("() => { window.scrollTo(0, 0); }")
     page.wait_for_timeout(500)
     page.screenshot(path=out, full_page=False)

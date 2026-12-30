@@ -710,10 +710,11 @@ YAML
 :8779 {
     encode zstd gzip
 
-    # Datenschutz: blockiert die zwei externen Cloud-Aufrufe des Upstream-Clients
-    # (VersionCheck -> app.rybbit.io, Demo-Globus -> demo.rybbit.com) im Browser.
-    # Same-Origin-API/WebSockets bleiben erlaubt.
-    header Content-Security-Policy "connect-src 'self'"
+    # Datenschutz: keine externen Skripte/Aufrufe im Browser.
+    # Blockiert u. a. VersionCheck -> app.rybbit.io, Demo-Globus -> demo.rybbit.com
+    # und das stripe.js-Billing-Skript des Upstream-Clients.
+    # Same-Origin-API/WebSockets, Inline-Styles und Next.js-Hydration bleiben erlaubt.
+    header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 
     request_body {
         max_size 50MiB
