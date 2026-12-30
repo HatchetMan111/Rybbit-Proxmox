@@ -710,6 +710,11 @@ YAML
 :8779 {
     encode zstd gzip
 
+    # Datenschutz: blockiert die zwei externen Cloud-Aufrufe des Upstream-Clients
+    # (VersionCheck -> app.rybbit.io, Demo-Globus -> demo.rybbit.com) im Browser.
+    # Same-Origin-API/WebSockets bleiben erlaubt.
+    header Content-Security-Policy "connect-src 'self'"
+
     request_body {
         max_size 50MiB
     }

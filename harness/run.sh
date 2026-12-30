@@ -682,6 +682,7 @@ case "$sub" in
         /bin/grep -q 'NODE_ENV: development' "$cwd/docker-compose.override.yml" || exit 15
         /bin/grep -q 'start_period: 180s' "$cwd/docker-compose.override.yml" || exit 15
         /bin/grep -q ':8779' "$cwd/Caddyfile" || exit 15
+        /bin/grep -q "connect-src 'self'" "$cwd/Caddyfile" || exit 15
         exit 0 ;;
       pull)
         if [[ -f "$HS/pull_fail" ]]; then
@@ -912,6 +913,7 @@ assert_fcontains "$OVERRIDE_MOCK" 'start_period: 180s'
 assert_file "$CADDY_MOCK"
 assert_fcontains "$CADDY_MOCK" 'auto_https off'
 assert_fcontains "$CADDY_MOCK" ':8779 {'
+assert_fcontains "$CADDY_MOCK" "connect-src 'self'"
 assert_fcontains "$CADDY_MOCK" 'reverse_proxy backend:3001'
 assert_fcontains "$CADDY_MOCK" 'reverse_proxy client:3002'
 assert_file "$UNIT_MOCK"
